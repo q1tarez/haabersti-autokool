@@ -9,6 +9,8 @@ const { notifyNewContact, notifyNewRegistration } = require("../mail/notifySchoo
 const { sendRegistrationReceivedMail } = require("../mail/registrationReceivedMail");
 const { sendMail, hasSmtpConfig } = require("../mail/transport");
 const { createMontonioPaymentUrl } = require("../lib/montonio");
+const { recordPaymentHistory, applyMontonioOrderToken } = require("../lib/paymentHistory");
+const { parsePriceEur } = require("../lib/parsePrice");
 const { isOnlinePaymentEnabled } = require("../lib/onlinePayment");
 const { getTestimonialsForLang } = require("../lib/testimonials");
 const {
@@ -171,6 +173,9 @@ router.get("/courses", async (req, res, next) => {
 function siteBaseUrl(req) {
   const explicit = String(process.env.PUBLIC_SITE_URL || process.env.SITE_URL || "").trim().replace(/\/$/, "");
   if (explicit) return explicit;
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    return `https://${String(process.env.VERCEL_PROJECT_PRODUCTION_URL).replace(/^https?:\/\//, "")}`;
+  }
   if (process.env.VERCEL_URL) return `https://${String(process.env.VERCEL_URL).replace(/^https?:\/\//, "")}`;
   return `${req.protocol}://${req.get("host")}`;
 }
@@ -178,6 +183,9 @@ function siteBaseUrl(req) {
 function passwordResetBaseUrl(req) {
   const explicit = String(process.env.PUBLIC_SITE_URL || process.env.SITE_URL || "").trim().replace(/\/$/, "");
   if (explicit) return explicit;
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    return `https://${String(process.env.VERCEL_PROJECT_PRODUCTION_URL).replace(/^https?:\/\//, "")}`;
+  }
   if (process.env.VERCEL_URL) return `https://${String(process.env.VERCEL_URL).replace(/^https?:\/\//, "")}`;
   if (process.env.NODE_ENV === "production") return "https://haabersti-autokool.vercel.app";
   return `${req.protocol}://${req.get("host")}`;
@@ -248,6 +256,24 @@ const ACCOUNT_COPY = {
     paid: "Оплачено",
     unpaid: "Не оплачено",
     pendingPayment: "Ожидает оплаты",
+    paymentLink: "Оплатить онлайн",
+    paymentHistory: "История платежей",
+    paymentDate: "Дата",
+    paymentAmount: "Сумма",
+    paymentProvider: "Способ оплаты",
+    paymentNoHistory: "Платежей пока нет.",
+    paymentLinkFailed: "Не удалось создать ссылку. Попробуйте позже или свяжитесь с автошколой.",
+    paymentOnlineUnavailable: "Онлайн-оплата временно недоступна. Свяжитесь с автошколой.",
+    paymentAmountNeedsConfirmation: "Сумму для старой заявки нужно подтвердить у сотрудника автошколы.",
+    paymentProviderMontonio: "Онлайн через Montonio",
+    paymentProviderBank: "Банковский перевод",
+    paymentProviderCash: "Наличные",
+    paymentProviderManual: "Отметил сотрудник",
+    paymentEventPending: "Ожидает оплаты",
+    paymentEventPaid: "Оплачено",
+    paymentEventFailed: "Не завершено",
+    paymentEventPartiallyRefunded: "Частично возвращено",
+    paymentEventRefunded: "Возвращено",
     unknown: "Не указан",
     schedule: "Расписание занятий",
     attendance: "Посещаемость и прогресс",
@@ -331,6 +357,24 @@ const ACCOUNT_COPY = {
     paid: "Paid",
     unpaid: "Unpaid",
     pendingPayment: "Payment pending",
+    paymentLink: "Pay online",
+    paymentHistory: "Payment history",
+    paymentDate: "Date",
+    paymentAmount: "Amount",
+    paymentProvider: "Payment method",
+    paymentNoHistory: "No payments yet.",
+    paymentLinkFailed: "Could not create a payment link. Try again later or contact the school.",
+    paymentOnlineUnavailable: "Online payment is temporarily unavailable. Contact the school.",
+    paymentAmountNeedsConfirmation: "A staff member needs to confirm the amount for this older registration.",
+    paymentProviderMontonio: "Online via Montonio",
+    paymentProviderBank: "Bank transfer",
+    paymentProviderCash: "Cash",
+    paymentProviderManual: "Recorded by staff",
+    paymentEventPending: "Awaiting payment",
+    paymentEventPaid: "Paid",
+    paymentEventFailed: "Not completed",
+    paymentEventPartiallyRefunded: "Partially refunded",
+    paymentEventRefunded: "Refunded",
     unknown: "Not specified",
     schedule: "Lesson schedule",
     attendance: "Attendance and progress",
@@ -414,6 +458,24 @@ const ACCOUNT_COPY = {
     paid: "Makstud",
     unpaid: "Maksmata",
     pendingPayment: "Makse ootel",
+    paymentLink: "Maksa veebis",
+    paymentHistory: "Maksete ajalugu",
+    paymentDate: "Kuupäev",
+    paymentAmount: "Summa",
+    paymentProvider: "Makseviis",
+    paymentNoHistory: "Makseid pole veel tehtud.",
+    paymentLinkFailed: "Makse linki ei õnnestunud luua. Proovi hiljem uuesti või võta kooliga ühendust.",
+    paymentOnlineUnavailable: "Veebimakse pole praegu saadaval. Võta kooliga ühendust.",
+    paymentAmountNeedsConfirmation: "Vanema registreeringu summa peab kooli töötaja kinnitama.",
+    paymentProviderMontonio: "Veebimakse Montonio kaudu",
+    paymentProviderBank: "Pangaülekanne",
+    paymentProviderCash: "Sularaha",
+    paymentProviderManual: "Töötaja märgitud",
+    paymentEventPending: "Makse ootel",
+    paymentEventPaid: "Makstud",
+    paymentEventFailed: "Pooleli jäänud",
+    paymentEventPartiallyRefunded: "Osaliselt tagastatud",
+    paymentEventRefunded: "Tagastatud",
     unknown: "Määramata",
     schedule: "Tundide ajakava",
     attendance: "Osalemine ja edenemine",
@@ -945,6 +1007,77 @@ router.post("/account/notifications/:id/read", async (req, res, next) => {
   }
 });
 
+router.post("/account/courses/:id/pay", async (req, res, next) => {
+  try {
+    const session = readStudentSession(req);
+    if (!session) {
+      res.redirect(303, "/account/login");
+      return;
+    }
+    const account = await getAsync("SELECT * FROM student_accounts WHERE id = ?", [session.id]);
+    if (
+      !account ||
+      !account.verified_at ||
+      Number(session.authVersion) !== (Number(account.auth_version) || 0)
+    ) {
+      res.clearCookie("student_auth", { path: "/" });
+      res.redirect(303, "/account/login");
+      return;
+    }
+
+    const registration = await getAsync(
+      `SELECT * FROM course_registrations
+       WHERE id = ? AND LOWER(email) = ?`,
+      [req.params.id, account.email.toLowerCase()]
+    );
+    if (!registration) {
+      res.status(404).send("Not found");
+      return;
+    }
+    if (registration.payment_status === "paid") {
+      res.redirect(303, "/account/dashboard");
+      return;
+    }
+    if (!isOnlinePaymentEnabled()) {
+      res.redirect(303, "/account/dashboard?payment=unavailable");
+      return;
+    }
+
+    const amount = parsePriceEur(registration.payment_amount);
+    if (!amount) {
+      res.redirect(303, "/account/dashboard?payment=amount");
+      return;
+    }
+
+    const pay = await createMontonioPaymentUrl({
+      id: registration.id,
+      full_name: registration.full_name,
+      email: registration.email,
+      course_name: registration.course_name,
+      price: amount,
+      lang: req.lang,
+      siteUrl: siteBaseUrl(req),
+    });
+    const reference = pay.merchantReference || `reg-${registration.id}`;
+    await recordPaymentHistory({
+      registrationId: registration.id,
+      provider: "montonio",
+      status: pay.ok && pay.paymentUrl ? "pending" : "failed",
+      amount,
+      reference,
+    }).catch((historyErr) => console.error("[payment-history]", historyErr.message));
+    if (!pay.ok || !pay.paymentUrl) {
+      // eslint-disable-next-line no-console
+      console.error("[montonio-account-payment]", pay.reason || "unknown", pay.detail || "");
+      res.redirect(303, "/account/dashboard?payment=failed");
+      return;
+    }
+    res.redirect(303, pay.paymentUrl);
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get("/account/dashboard", async (req, res, next) => {
   try {
     const session = readStudentSession(req);
@@ -974,6 +1107,16 @@ router.get("/account/dashboard", async (req, res, next) => {
           `SELECT * FROM student_lessons
            WHERE registration_id IN (${rows.map(() => "?").join(", ")})
            ORDER BY starts_at ASC`,
+          rows.map((row) => row.id)
+        )
+      : [];
+    const payments = rows.length
+      ? await allAsync(
+          `SELECT payment_history.*, course_registrations.course_name
+           FROM payment_history
+           JOIN course_registrations ON course_registrations.id = payment_history.registration_id
+           WHERE payment_history.registration_id IN (${rows.map(() => "?").join(", ")})
+           ORDER BY payment_history.created_at DESC, payment_history.id DESC`,
           rows.map((row) => row.id)
         )
       : [];
@@ -1007,8 +1150,15 @@ router.get("/account/dashboard", async (req, res, next) => {
       email: account.email,
       username: account.username,
       courses,
+      payments,
       lessons: scheduledLessons,
       notifications,
+      onlinePaymentEnabled: isOnlinePaymentEnabled(),
+      paymentNotice: {
+        failed: accountCopy(req.lang).paymentLinkFailed,
+        amount: accountCopy(req.lang).paymentAmountNeedsConfirmation,
+        unavailable: accountCopy(req.lang).paymentOnlineUnavailable,
+      }[String(req.query.payment || "")] || null,
       smtpConfigured: hasSmtpConfig(),
       attendedLessons,
       completedLessons: completedLessons.length,
@@ -1301,8 +1451,8 @@ router.post("/register", async (req, res, next) => {
 
     const insertResult = await runAsync(
       `INSERT INTO course_registrations
-        (full_name, isikukood, phone, email, course_id, course_name, start_date, comment, instructor_id, privacy_accepted_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (full_name, isikukood, phone, email, course_id, course_name, start_date, comment, instructor_id, payment_amount, privacy_accepted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         fullName,
         isikukood,
@@ -1313,10 +1463,12 @@ router.post("/register", async (req, res, next) => {
         "",
         registrationNote,
         instructorIdForDb,
+        parsePriceEur(chosenCourse.price),
         new Date().toISOString(),
       ]
     );
     const registrationId = insertResult?.lastID;
+    const registrationAmount = parsePriceEur(chosenCourse.price);
 
     const mailLang = supportedLanguages.includes(String(studyLang || "").trim())
       ? String(studyLang).trim()
@@ -1379,11 +1531,26 @@ router.post("/register", async (req, res, next) => {
         course_name: chosenCourse.name,
         price: chosenCourse.price,
         lang: mailLang,
+        siteUrl: siteBaseUrl(req),
       });
       if (pay.ok && pay.paymentUrl) {
+        await recordPaymentHistory({
+          registrationId,
+          provider: "montonio",
+          status: "pending",
+          amount: registrationAmount,
+          reference: pay.merchantReference,
+        }).catch((historyErr) => console.error("[payment-history]", historyErr.message));
         res.redirect(303, pay.paymentUrl);
         return;
       }
+      await recordPaymentHistory({
+        registrationId,
+        provider: "montonio",
+        status: "failed",
+        amount: registrationAmount,
+        reference: `reg-${registrationId}`,
+      }).catch((historyErr) => console.error("[payment-history]", historyErr.message));
       // eslint-disable-next-line no-console
       console.error("[montonio]", pay.reason || "unknown", pay.detail || "");
       if (!successBankInfo) {
@@ -1404,6 +1571,15 @@ router.post("/register", async (req, res, next) => {
           console.error("[montonio-fallback-bank-mail]", bankErr.message);
         }
       }
+    }
+
+    if (registrationId && payNorm !== "online") {
+      await recordPaymentHistory({
+        registrationId,
+        provider: payNorm,
+        status: "pending",
+        amount: registrationAmount,
+      }).catch((historyErr) => console.error("[payment-history]", historyErr.message));
     }
 
     const thanksQs = new URLSearchParams();
@@ -1434,6 +1610,14 @@ router.get("/register/thanks", (req, res) => {
 router.get("/payment/return", async (req, res, next) => {
   try {
     const ref = String(req.query.ref || "").trim();
+    const orderToken = String(req.query["order-token"] || req.query.orderToken || "").trim();
+    if (orderToken) {
+      const result = await applyMontonioOrderToken(orderToken);
+      if (!result.ok) {
+        // eslint-disable-next-line no-console
+        console.error("[montonio-return]", result.reason || "invalid_order");
+      }
+    }
     let paid = false;
     const match = /^reg-(\d+)$/.exec(ref);
     if (match) {

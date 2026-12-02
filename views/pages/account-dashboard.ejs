@@ -12,6 +12,10 @@
   </div>
 </section>
 
+<% if (paymentNotice) { %>
+  <p class="alert error" role="status"><%= paymentNotice %></p>
+<% } %>
+
 <% if (courses.length) { %>
   <section class="account-course-list" aria-label="<%= copy.courses %>">
     <% courses.forEach(function (course) { %>
@@ -27,6 +31,10 @@
             <dd><%= course.payment_status === "paid" ? copy.paid : course.payment_status === "unpaid" ? copy.unpaid : copy.pendingPayment %></dd>
           </div>
           <div>
+            <dt><%= copy.paymentAmount %></dt>
+            <dd><%= course.payment_amount != null && Number.isFinite(Number(course.payment_amount)) ? Number(course.payment_amount).toFixed(2) + " €" : copy.unknown %></dd>
+          </div>
+          <div>
             <dt><%= copy.instructor %></dt>
             <dd><%= course.instructorName || copy.unknown %></dd>
           </div>
@@ -39,12 +47,48 @@
             <dd><%= course.preferredTime || copy.unknown %></dd>
           </div>
         </dl>
+        <% if (course.payment_status !== "paid") { %>
+          <% if (onlinePaymentEnabled && Number(course.payment_amount) > 0) { %>
+            <form method="post" action="/account/courses/<%= course.id %>/pay">
+              <button type="submit" class="btn"><%= copy.paymentLink %></button>
+            </form>
+          <% } else if (!(Number(course.payment_amount) > 0)) { %>
+            <p class="account-payment-note"><%= copy.paymentAmountNeedsConfirmation %></p>
+          <% } else { %>
+            <p class="account-payment-note"><%= copy.paymentOnlineUnavailable %></p>
+          <% } %>
+        <% } %>
       </article>
     <% }); %>
   </section>
 <% } else { %>
   <p class="card account-empty"><%= copy.noCourses %></p>
 <% } %>
+
+<section class="card account-payment-history">
+  <h2><%= copy.paymentHistory %></h2>
+  <% if (payments.length) { %>
+    <ul class="account-lesson-list">
+      <% payments.forEach(function (payment) { %>
+        <% const providerLabel = payment.provider === "montonio" ? copy.paymentProviderMontonio : payment.provider === "bank" ? copy.paymentProviderBank : payment.provider === "cash" ? copy.paymentProviderCash : copy.paymentProviderManual; %>
+        <% const statusLabel = payment.status === "paid" ? copy.paymentEventPaid : payment.status === "failed" ? copy.paymentEventFailed : payment.status === "partially_refunded" ? copy.paymentEventPartiallyRefunded : payment.status === "refunded" ? copy.paymentEventRefunded : copy.paymentEventPending; %>
+        <li>
+          <div>
+            <strong><%= payment.course_name %></strong>
+            <span><%= statusLabel %></span>
+          </div>
+          <div>
+            <span><%= providerLabel %></span>
+            <span><%= payment.amount != null && Number.isFinite(Number(payment.amount)) ? Number(payment.amount).toFixed(2) + " €" : copy.unknown %></span>
+          </div>
+          <small><%= formatEtDateTime(payment.created_at) %></small>
+        </li>
+      <% }); %>
+    </ul>
+  <% } else { %>
+    <p><%= copy.paymentNoHistory %></p>
+  <% } %>
+</section>
 
 <section class="card account-notifications">
   <h2><%= copy.notifications %></h2>

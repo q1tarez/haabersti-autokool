@@ -1013,8 +1013,22 @@ async function initDatabase() {
       comment TEXT,
       status TEXT DEFAULT 'new',
       payment_status TEXT DEFAULT 'unpaid',
+      payment_amount NUMERIC,
       privacy_accepted_at TEXT,
       created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  await runAsync(`
+    CREATE TABLE IF NOT EXISTS payment_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      registration_id INTEGER NOT NULL REFERENCES course_registrations(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL,
+      status TEXT NOT NULL,
+      amount NUMERIC,
+      currency TEXT NOT NULL DEFAULT 'EUR',
+      provider_reference TEXT,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )
   `);
 
@@ -1060,6 +1074,7 @@ async function initDatabase() {
   `);
   await runAsync(`CREATE INDEX IF NOT EXISTS student_lessons_registration_idx ON student_lessons (registration_id)`);
   await runAsync(`CREATE INDEX IF NOT EXISTS student_notifications_email_idx ON student_notifications (email)`);
+  await runAsync(`CREATE INDEX IF NOT EXISTS payment_history_registration_idx ON payment_history (registration_id, id)`);
 
   await runAsync(`ALTER TABLE student_accounts ADD COLUMN username TEXT`).catch(() => null);
   await runAsync(`ALTER TABLE student_accounts ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 0`).catch(() => null);
@@ -1116,6 +1131,7 @@ async function initDatabase() {
   await runAsync(`
     ALTER TABLE course_registrations ADD COLUMN payment_status TEXT DEFAULT 'unpaid'
   `).catch(() => null);
+  await runAsync(`ALTER TABLE course_registrations ADD COLUMN payment_amount NUMERIC`).catch(() => null);
   await runAsync(`ALTER TABLE course_registrations ADD COLUMN privacy_accepted_at TEXT`).catch(() => null);
 
   await runAsync(`ALTER TABLE admins ADD COLUMN role TEXT DEFAULT 'director'`).catch(() => null);

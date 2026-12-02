@@ -21,6 +21,11 @@
       var secure = window.location && window.location.protocol === "https:" ? "; Secure" : "";
       document.cookie =
         key + "=" + encodeURIComponent(value) + "; Max-Age=" + maxAge + "; Path=/; SameSite=Lax" + secure;
+      try {
+        localStorage.setItem(key, value);
+      } catch (error) {
+        console.error("Could not save analytics consent preference locally:", error);
+      }
     }
 
     function readConsent() {
@@ -28,11 +33,9 @@
       if (match) return decodeURIComponent(match[1]);
 
       try {
-        var legacyConsent = localStorage.getItem(key);
-        if (legacyConsent === "accepted" || legacyConsent === "rejected") {
-          saveConsent(legacyConsent);
-          localStorage.removeItem(key);
-          return legacyConsent;
+        var storedConsent = localStorage.getItem(key);
+        if (storedConsent === "accepted" || storedConsent === "rejected") {
+          return storedConsent;
         }
       } catch (error) {
         console.error("Could not read analytics consent preference:", error);

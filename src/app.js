@@ -92,15 +92,7 @@ app.use((req, res, next) => {
     req.lang = queryLang;
   } else {
     const cookieLang = req.cookies && req.cookies.lang;
-    if (cookieLang && supportedLanguages.includes(cookieLang)) {
-      req.lang = cookieLang;
-    } else {
-      const accept = String(req.headers["accept-language"] || "").toLowerCase();
-      if (accept.includes("ru")) req.lang = "ru";
-      else if (accept.includes("en")) req.lang = "en";
-      else if (accept.includes("et")) req.lang = "et";
-      else req.lang = defaultLanguage;
-    }
+    req.lang = cookieLang && supportedLanguages.includes(cookieLang) ? cookieLang : defaultLanguage;
   }
 
   req.t = (key) => t(req.lang, key);

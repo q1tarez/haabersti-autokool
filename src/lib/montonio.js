@@ -36,7 +36,23 @@ async function createMontonioPaymentUrl(opts) {
 
     const accessKey = String(process.env.MONTONIO_ACCESS_KEY).trim();
     const secretKey = String(process.env.MONTONIO_SECRET_KEY).trim();
-    const base = getSiteUrl() || "http://localhost:3000";
+    const configuredBase = [
+      getSiteUrl(),
+      process.env.SITE_URL,
+      process.env.VERCEL_PROJECT_PRODUCTION_URL,
+      opts.siteUrl,
+      process.env.VERCEL_URL,
+    ]
+      .map((value) => String(value || "").trim())
+      .find(Boolean);
+    const base = configuredBase
+      ? `${/^https?:\/\//i.test(configuredBase) ? "" : "https://"}${configuredBase}`.replace(/\/$/, "")
+      : process.env.NODE_ENV === "production"
+        ? ""
+        : "http://localhost:3000";
+    if (!base) {
+      return { ok: false, reason: "missing_public_site_url" };
+    }
     const locale = ["et", "ru", "en"].includes(opts.lang) ? opts.lang : "et";
     const { firstName, lastName } = splitName(opts.full_name);
     const merchantReference = `reg-${opts.id}`;

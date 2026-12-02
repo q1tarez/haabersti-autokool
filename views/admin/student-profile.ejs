@@ -46,6 +46,13 @@
         </label>
         <button class="btn secondary" type="submit">Сохранить оплату</button>
       </form>
+      <form method="POST" action="/admin/students/<%= student.id %>/amount">
+        <input type="hidden" name="returnTo" value="profile" />
+        <label>Сумма к оплате (€)
+          <input type="number" name="payment_amount" min="0.01" max="100000" step="0.01" value="<%= student.payment_amount != null ? Number(student.payment_amount).toFixed(2) : '' %>" required />
+        </label>
+        <button class="btn secondary" type="submit">Сохранить сумму</button>
+      </form>
       <form method="POST" action="/admin/students/<%= student.id %>/instructor">
         <input type="hidden" name="returnTo" value="profile" />
         <label>Инструктор

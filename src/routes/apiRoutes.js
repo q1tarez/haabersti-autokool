@@ -1,6 +1,6 @@
 const express = require("express");
-const { runAsync } = require("../db/database");
 const { getStaleReminders, formatRemindersTelegram } = require("../lib/reminders");
+const { applyMontonioOrderToken } = require("../lib/paymentHistory");
 const { verifyMontonioNotification } = require("../lib/montonio");
 const { getSystemStatus } = require("../lib/systemStatus");
 
@@ -37,25 +37,27 @@ router.get("/cron/reminders", async (req, res) => {
 });
 
 router.post("/webhooks/montonio", express.json({ limit: "256kb" }), async (req, res) => {
+  const refundToken = String(req.body?.refundToken || "").trim();
+  if (refundToken) {
+    const refund = verifyMontonioNotification(refundToken);
+    if (!refund || String(refund.accessKey || "") !== String(process.env.MONTONIO_ACCESS_KEY || "").trim()) {
+      res.status(400).json({ ok: false, error: "invalid_token" });
+      return;
+    }
+    // Refund details are not linked to registrations yet; acknowledge valid
+    // notifications so Montonio does not retry an event we cannot process.
+    res.json({ ok: true, received: true, refundProcessed: false });
+    return;
+  }
   const token =
     String(req.body?.orderToken || req.body?.data || req.body?.token || "").trim() ||
     (typeof req.body === "string" ? req.body : "");
-  const payload = verifyMontonioNotification(token);
-  if (!payload) {
-    res.status(400).json({ ok: false, error: "invalid_token" });
+  const result = await applyMontonioOrderToken(token);
+  if (!result.ok) {
+    res.status(400).json({ ok: false, error: result.reason || "invalid_token" });
     return;
   }
-
-  const ref = String(payload.merchantReference || "");
-  const match = /^reg-(\d+)$/.exec(ref);
-  const paymentStatus = String(payload.paymentStatus || payload.status || "").toUpperCase();
-  const paid = paymentStatus === "PAID" || paymentStatus === "COMPLETED" || paymentStatus === "FINALIZED";
-
-  if (match && paid) {
-    await runAsync("UPDATE course_registrations SET payment_status = ? WHERE id = ?", ["paid", match[1]]);
-  }
-
-  res.json({ ok: true, received: true, paid: Boolean(match && paid) });
+  res.json({ ok: true, received: true, paid: Boolean(result.paid) });
 });
 
 module.exports = router;

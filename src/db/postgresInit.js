@@ -40,7 +40,21 @@ async function runPostgresMigrations(db) {
       comment TEXT,
       status TEXT NOT NULL DEFAULT 'new',
       payment_status TEXT NOT NULL DEFAULT 'unpaid',
+      payment_amount NUMERIC(10, 2),
       privacy_accepted_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await runAsync(`
+    CREATE TABLE IF NOT EXISTS payment_history (
+      id SERIAL PRIMARY KEY,
+      registration_id INTEGER NOT NULL REFERENCES course_registrations(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL,
+      status TEXT NOT NULL,
+      amount NUMERIC(10, 2),
+      currency TEXT NOT NULL DEFAULT 'EUR',
+      provider_reference TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
@@ -85,6 +99,7 @@ async function runPostgresMigrations(db) {
   `);
   await runAsync(`CREATE INDEX IF NOT EXISTS student_lessons_registration_idx ON student_lessons (registration_id)`);
   await runAsync(`CREATE INDEX IF NOT EXISTS student_notifications_email_idx ON student_notifications (email)`);
+  await runAsync(`CREATE INDEX IF NOT EXISTS payment_history_registration_idx ON payment_history (registration_id, id)`);
   await runAsync(`ALTER TABLE student_accounts ADD COLUMN IF NOT EXISTS username TEXT`);
   await runAsync(`ALTER TABLE student_accounts ADD COLUMN IF NOT EXISTS auth_version INTEGER NOT NULL DEFAULT 0`);
   await runAsync(`ALTER TABLE student_accounts ADD COLUMN IF NOT EXISTS password_reset_token_hash TEXT`);
@@ -155,6 +170,7 @@ async function runPostgresMigrations(db) {
   await runAsync(
     `ALTER TABLE course_registrations ADD COLUMN IF NOT EXISTS payment_status TEXT NOT NULL DEFAULT 'unpaid'`
   ).catch(() => null);
+  await runAsync(`ALTER TABLE course_registrations ADD COLUMN IF NOT EXISTS payment_amount NUMERIC(10, 2)`).catch(() => null);
   await runAsync(`ALTER TABLE course_registrations ADD COLUMN IF NOT EXISTS privacy_accepted_at TIMESTAMPTZ`).catch(() => null);
   await runAsync(`ALTER TABLE admins ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'director'`).catch(() => null);
   await runAsync(`UPDATE admins SET role = 'director' WHERE role IS NULL OR TRIM(role) = ''`).catch(() => null);

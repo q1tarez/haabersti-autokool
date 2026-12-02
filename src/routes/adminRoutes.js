@@ -20,6 +20,7 @@ const { getStaleReminders } = require("../lib/reminders");
 const { sendContactReplyMail } = require("../mail/contactReplyMail");
 const { uploadImageFromDisk } = require("../lib/blobUpload");
 const { logAudit } = require("../lib/auditLog");
+const { recordPaymentHistory } = require("../lib/paymentHistory");
 const { sendPaymentReminderMail } = require("../mail/paymentReminderMail");
 const { getSystemStatus } = require("../lib/systemStatus");
 const { hasSmtpConfig, sendMail } = require("../mail/transport");
@@ -1184,7 +1185,34 @@ router.post("/students/:id/payment", requireAdmin, async (req, res, next) => {
     const allowedPay = ["unpaid", "paid"];
     const pay = allowedPay.includes(String(req.body.payment_status || "")) ? req.body.payment_status : "unpaid";
     await runAsync("UPDATE course_registrations SET payment_status = ? WHERE id = ?", [pay, req.params.id]);
+    await recordPaymentHistory({
+      registrationId: req.params.id,
+      provider: "manual",
+      status: pay === "paid" ? "paid" : "pending",
+      amount: row.payment_amount,
+    });
     await logAudit(req, { action: "update_payment", entityType: "student", entityId: req.params.id, details: { payment_status: pay } });
+    res.redirect(303, studentFormRedirect(req, req.params.id));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/students/:id/amount", requireAdmin, async (req, res, next) => {
+  try {
+    const row = await getStudentRow(req.params.id);
+    if (!row || !canAccessStudent(req.admin, row)) {
+      res.status(404).send("Not found");
+      return;
+    }
+    const rawAmount = String(req.body.payment_amount || "").trim().replace(",", ".");
+    const amount = Number(rawAmount);
+    if (!/^\d+(?:\.\d{1,2})?$/.test(rawAmount) || !Number.isFinite(amount) || amount <= 0 || amount > 100000) {
+      res.redirect(303, studentFormRedirect(req, req.params.id));
+      return;
+    }
+    await runAsync("UPDATE course_registrations SET payment_amount = ? WHERE id = ?", [amount, req.params.id]);
+    await logAudit(req, { action: "update_payment_amount", entityType: "student", entityId: req.params.id, details: { amount } });
     res.redirect(303, studentFormRedirect(req, req.params.id));
   } catch (error) {
     next(error);
