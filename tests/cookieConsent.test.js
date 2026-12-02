@@ -132,11 +132,11 @@ describe("cookie consent", () => {
     expect(result.appendedScripts).toHaveLength(0);
   });
 
-  test("migrates a previously saved local storage choice to a cookie", () => {
+  test("restores a previously saved local storage choice when the cookie is unavailable", () => {
     const result = renderCookieBanner(null, "accepted");
 
-    expect(result.getConsentCookie()).toBe("haabersti_cookie_consent=accepted");
-    expect(result.values.has("haabersti_cookie_consent")).toBe(false);
+    expect(result.getConsentCookie()).toBe("");
+    expect(result.values.get("haabersti_cookie_consent")).toBe("accepted");
     expect(result.appendedScripts).toHaveLength(1);
   });
 });

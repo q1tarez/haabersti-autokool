@@ -78,7 +78,7 @@ describe("student password recovery", () => {
       .expect(303);
 
     await request(app)
-      .post("/account/password/forgot")
+      .post("/account/password/forgot?lang=en")
       .set("Accept-Language", "en")
       .type("form")
       .send({ email: "student-recovery@example.com" })
@@ -117,7 +117,7 @@ describe("student password recovery", () => {
 
   test("returns the same confirmation without revealing unknown email addresses", async () => {
     const response = await request(app)
-      .post("/account/password/forgot")
+      .post("/account/password/forgot?lang=en")
       .set("Accept-Language", "en")
       .type("form")
       .send({ email: "not-registered@example.com" })
