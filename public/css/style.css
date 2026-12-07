@@ -3451,6 +3451,10 @@ body.admin-page--login {
   flex-wrap: wrap;
 }
 
+.cookie-banner[hidden] {
+  display: none !important;
+}
+
 .cookie-banner p {
   margin: 0;
   flex: 1;

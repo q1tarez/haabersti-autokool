@@ -10,6 +10,7 @@ const templatePath = path.join(
   "partials",
   "cookie-banner.ejs"
 );
+const stylesheetPath = path.join(__dirname, "..", "public", "css", "style.css");
 
 function renderCookieBanner(savedConsent, legacyConsent) {
   const template = fs.readFileSync(templatePath, "utf8");
@@ -88,6 +89,12 @@ function renderCookieBanner(savedConsent, legacyConsent) {
 }
 
 describe("cookie consent", () => {
+  test("hides the banner when its hidden attribute is set", () => {
+    const stylesheet = fs.readFileSync(stylesheetPath, "utf8");
+
+    expect(stylesheet).toMatch(/\.cookie-banner\[hidden\]\s*\{\s*display:\s*none\s*!important;/);
+  });
+
   test("shows the banner and does not load analytics without a saved choice", () => {
     const result = renderCookieBanner(null);
 
